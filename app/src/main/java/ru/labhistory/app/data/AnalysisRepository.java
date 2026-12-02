@@ -26,6 +26,7 @@ import ru.labhistory.app.importer.LabFormatDetector;
 import ru.labhistory.app.ocr.DocumentRecognitionResult;
 import ru.labhistory.app.ocr.LocalOcrEngine;
 import ru.labhistory.app.parser.AnalysisDateExtractor;
+import ru.labhistory.app.parser.LabValueConverter;
 import ru.labhistory.app.parser.ResultValueParser;
 import ru.labhistory.app.parser.TestNameNormalizer;
 import ru.labhistory.app.parser.UnitNormalizer;
@@ -420,15 +421,22 @@ public class AnalysisRepository {
                 String[] range = ResultValueParser.parseReferenceRange(reference);
                 String cleanedUnit = clean(requestedUnit);
                 TestNameNormalizer.NormalizedTest normalizedTest = TestNameNormalizer.normalize(name);
+                LabValueConverter.Conversion conversion = LabValueConverter.convert(
+                        normalizedTest.key,
+                        value,
+                        cleanedUnit
+                );
                 result.testName = name;
                 result.canonicalKey = normalizedTest.key;
                 result.canonicalName = normalizedTest.displayName;
                 result.rawValue = value;
-                result.numericValue = normalizedNumber;
+                result.numericValue = conversion.converted ? conversion.value : normalizedNumber;
                 result.unit = cleanedUnit;
-                result.canonicalUnit = UnitNormalizer.normalize(cleanedUnit);
-                result.referenceLow = range[0];
-                result.referenceHigh = range[1];
+                result.canonicalUnit = conversion.unit;
+                result.referenceLow = conversion.converted
+                        ? convertReference(normalizedTest.key, range[0], cleanedUnit) : range[0];
+                result.referenceHigh = conversion.converted
+                        ? convertReference(normalizedTest.key, range[1], cleanedUnit) : range[1];
                 result.referenceText = reference;
                 result.confidence = 1.0;
                 database.analysisDao().updateResult(result);
@@ -692,20 +700,42 @@ public class AnalysisRepository {
     ) {
         TestNameNormalizer.NormalizedTest normalizedTest = TestNameNormalizer.normalize(testName);
         String cleanedUnit = clean(unit);
+        LabValueConverter.Conversion converted = LabValueConverter.convert(
+                normalizedTest.key,
+                rawValue,
+                cleanedUnit
+        );
+        String normalizedNumber = ResultValueParser.normalizeNumber(rawValue);
+        if (converted.converted && normalizedNumber != null) {
+            normalizedNumber = converted.value;
+        }
+        String normalizedLow = referenceLow;
+        String normalizedHigh = referenceHigh;
+        if (converted.converted) {
+            normalizedLow = convertReference(normalizedTest.key, referenceLow, cleanedUnit);
+            normalizedHigh = convertReference(normalizedTest.key, referenceHigh, cleanedUnit);
+        }
         return new LabResultEntity(
                 documentId,
                 clean(testName),
                 normalizedTest.key,
                 normalizedTest.displayName,
                 clean(rawValue),
-                ResultValueParser.normalizeNumber(rawValue),
+                normalizedNumber,
                 cleanedUnit,
-                UnitNormalizer.normalize(cleanedUnit),
-                clean(referenceLow),
-                clean(referenceHigh),
+                converted.unit,
+                clean(normalizedLow),
+                clean(normalizedHigh),
                 clean(referenceText),
                 1.0
         );
+    }
+
+    private String convertReference(String analyteKey, String rangeValue, String sourceUnit) {
+        if (rangeValue == null || rangeValue.trim().isEmpty()) {
+            return rangeValue;
+        }
+        return LabValueConverter.convert(analyteKey, rangeValue, sourceUnit).value;
     }
 
     private void normalizeLegacyResults() {
@@ -752,6 +782,23 @@ public class AnalysisRepository {
                 try {
                     String normalizedUnit = UnitNormalizer.normalize(result.unit);
                     String existingUnit = result.canonicalUnit == null ? "" : result.canonicalUnit;
+                    String rawNumber = ResultValueParser.normalizeNumber(result.rawValue);
+                    boolean hasUnconvertedLegacyValue = rawNumber != null
+                            && rawNumber.equals(ResultValueParser.normalizeNumber(result.numericValue));
+                    LabValueConverter.Conversion conversion = hasUnconvertedLegacyValue
+                            ? LabValueConverter.convert(result.canonicalKey, result.rawValue, result.unit)
+                            : null;
+                    if (conversion != null && conversion.converted) {
+                        result.numericValue = conversion.value;
+                        String[] range = ResultValueParser.parseReferenceRange(result.referenceText);
+                        result.referenceLow = convertReference(
+                                result.canonicalKey, range[0], result.unit);
+                        result.referenceHigh = convertReference(
+                                result.canonicalKey, range[1], result.unit);
+                        result.canonicalUnit = conversion.unit;
+                        database.analysisDao().updateResult(result);
+                        continue;
+                    }
                     if (!normalizedUnit.equals(existingUnit)) {
                         database.analysisDao().updateCanonicalUnit(result.id, normalizedUnit);
                     }
