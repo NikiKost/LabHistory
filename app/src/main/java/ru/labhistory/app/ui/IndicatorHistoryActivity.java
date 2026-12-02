@@ -3,6 +3,7 @@ package ru.labhistory.app.ui;
 import android.content.Context;
 import android.content.Intent;
 import android.content.res.Configuration;
+import android.net.Uri;
 import android.os.Bundle;
 import android.text.InputType;
 import android.view.View;
@@ -97,6 +98,7 @@ public class IndicatorHistoryActivity extends SecureActivity {
         binding.titleText.setText(testName);
         binding.unitText.setText(unit.isEmpty() ? "Единица не указана" : "Единица: " + unit);
         binding.backButton.setOnClickListener(view -> finish());
+        binding.aboutAnalysisButton.setOnClickListener(view -> openAnalysisDescription());
         binding.renameIndicatorButton.setOnClickListener(view -> showRenameDialog());
         configureFilters();
         loadMeasurements();
@@ -148,6 +150,23 @@ public class IndicatorHistoryActivity extends SecureActivity {
                         nameField.getText().toString()
                 ))
                 .show();
+    }
+
+    private void openAnalysisDescription() {
+        String query = "site:invitro.ru/library/labdiagnostika " + testName;
+        Intent intent = new Intent(
+                Intent.ACTION_VIEW,
+                Uri.parse("https://yandex.ru/search/?text=" + Uri.encode(query))
+        );
+        try {
+            startActivity(intent);
+        } catch (android.content.ActivityNotFoundException error) {
+            Toast.makeText(
+                    this,
+                    "Не удалось открыть браузер",
+                    Toast.LENGTH_SHORT
+            ).show();
+        }
     }
 
     private void renameIndicator(String requestedName) {

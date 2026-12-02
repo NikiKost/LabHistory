@@ -53,6 +53,17 @@
             android:textSize="12sp" />
 
         <Button
+            android:id="@+id/aboutAnalysisButton"
+            style="@style/Widget.LabHistory.Button.Blue"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:drawableStart="@android:drawable/ic_menu_info_details"
+            android:drawablePadding="8dp"
+            android:gravity="center"
+            android:text="@string/about_analysis" />
+
+        <Button
             android:id="@+id/renameIndicatorButton"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

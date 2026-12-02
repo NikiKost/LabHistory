@@ -87,6 +87,7 @@
     <string name="reference_status_above">Выше референса, указанного в бланке</string>
     <string name="reference_status_within">В пределах референса, указанного в бланке</string>
     <string name="rename_indicator">Исправить или объединить название</string>
+    <string name="about_analysis">Что показывает этот анализ</string>
     <string name="rename_indicator_title">Название показателя</string>
     <string name="rename_indicator_message">Введите правильное название или сокращение. Одинаковые названия с одинаковой единицей объединятся в одну историю. Исходный текст документа не изменится.</string>
     <string name="edit_measurement">Исправить эту запись</string>
