@@ -4,7 +4,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
-import android.net.Uri;
 import android.os.Bundle;
 import android.text.TextUtils;
 import android.view.View;
@@ -12,7 +11,6 @@ import android.widget.DatePicker;
 import android.widget.Toast;
 
 import androidx.appcompat.app.AlertDialog;
-import androidx.core.content.FileProvider;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
@@ -72,7 +70,7 @@ public class DocumentDetailActivity extends SecureActivity {
 
         repository = new AnalysisRepository(this);
         binding.backButton.setOnClickListener(view -> finish());
-        binding.openOriginalButton.setOnClickListener(view -> openOriginal());
+        binding.openOriginalButton.setOnClickListener(view -> DocumentOriginalViewer.open(this, document));
         binding.recognizeButton.setOnClickListener(view -> recognizeDocument());
         binding.saveTextButton.setOnClickListener(view -> saveReviewedText());
         binding.reviewResultsButton.setOnClickListener(view -> openResultsReview());
@@ -126,7 +124,7 @@ public class DocumentDetailActivity extends SecureActivity {
             binding.changeDateButton.setText(R.string.change_analysis_date);
         }
 
-        boolean fileDocument = document.localPath != null && !"MANUAL".equals(document.sourceType);
+        boolean fileDocument = DocumentOriginalViewer.hasOriginal(document);
         binding.openOriginalButton.setVisibility(fileDocument ? View.VISIBLE : View.GONE);
         binding.recognizeButton.setVisibility(fileDocument ? View.VISIBLE : View.GONE);
         binding.ocrSection.setVisibility(fileDocument ? View.VISIBLE : View.GONE);
@@ -380,32 +378,6 @@ public class DocumentDetailActivity extends SecureActivity {
                 });
             }
         });
-    }
-
-    private void openOriginal() {
-        if (document == null || document.localPath == null) {
-            return;
-        }
-        File source = new File(document.localPath);
-        if (!source.isFile()) {
-            Toast.makeText(this, "Исходный файл не найден", Toast.LENGTH_LONG).show();
-            return;
-        }
-
-        Uri uri = FileProvider.getUriForFile(
-                this,
-                getPackageName() + ".fileprovider",
-                source
-        );
-        String mimeType = "PDF".equals(document.sourceType) ? "application/pdf" : "image/*";
-        Intent intent = new Intent(Intent.ACTION_VIEW)
-                .setDataAndType(uri, mimeType)
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        try {
-            startActivity(Intent.createChooser(intent, "Открыть оригинал"));
-        } catch (Exception error) {
-            Toast.makeText(this, "Нет приложения для открытия файла", Toast.LENGTH_LONG).show();
-        }
     }
 
     private void confirmDelete() {

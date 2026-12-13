@@ -40,6 +40,8 @@
     <string name="pdf_preview_caption">Предпросмотр первой страницы PDF. Оригинал хранится внутри приложения.</string>
     <string name="image_preview_caption">Предпросмотр фотографии. Оригинал хранится внутри приложения.</string>
     <string name="open_original">Открыть оригинал</string>
+    <string name="original_missing">Исходный файл не найден</string>
+    <string name="original_open_failed">Не удалось открыть исходный файл</string>
     <string name="recognize_text">Обработать документ</string>
     <string name="recognize_again">Обработать заново</string>
     <string name="results_title">Результаты</string>
@@ -58,6 +60,11 @@
     <string name="document_subtitle_format">%1$s\n%2$s</string>
     <string name="preview_unavailable_format">Предпросмотр недоступен: %1$s</string>
     <string name="review_results_title">Проверка показателей</string>
+    <string name="review_analysis_date">Дата сдачи: %1$s</string>
+    <string name="review_analysis_date_missing">Дата сдачи не определена. Дата загрузки: %1$s</string>
+    <string name="review_missing_value">Отсутствует значение</string>
+    <string name="review_missing_unit">Единица не указана. Проверьте бланк</string>
+    <string name="review_missing_value_and_unit">Отсутствуют значение и единица</string>
     <string name="review_results_warning">Приложение подготовило черновик. Сверьте каждую строку с оригиналом: цифры и единицы не исправляются автоматически. Только после сохранения числовые значения появятся на графиках.</string>
     <string name="parser_info_format">Формат: %1$s • найдено строк: %2$d</string>
     <string name="saved_results_info_format">Формат: %1$s • сохранено строк: %2$d</string>

@@ -44,6 +44,27 @@ public class PdfTableRowAssemblerTest {
         assertEquals("2.85", results.get(1).value);
     }
 
+    @Test
+    public void assemble_keepsMissingValueSeparateFromPreviousResult() {
+        List<PdfTableRowAssembler.Glyph> glyphs = List.of(
+                glyph(1, 35, 60, "Показатель", true),
+                glyph(1, 35, 100, "Гемоглобин", false),
+                glyph(1, 195, 100, "150", false),
+                glyph(1, 35, 120, "Глюкоза", false),
+                glyph(1, 300, 120, "ммоль/л", false),
+                glyph(1, 350, 120, "4-6", false)
+        );
+
+        List<ReviewResultInput> results = new PdfTableRowAssembler().assemble(glyphs);
+
+        assertEquals(2, results.size());
+        assertEquals("Гемоглобин", results.get(0).testName);
+        assertEquals("150", results.get(0).value);
+        assertEquals("Глюкоза", results.get(1).testName);
+        assertEquals("", results.get(1).value);
+        assertEquals("ммоль/л", results.get(1).unit);
+    }
+
     private PdfTableRowAssembler.Glyph glyph(
             int page,
             float x,

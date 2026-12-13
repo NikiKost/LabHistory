@@ -137,7 +137,7 @@ public final class OcrResultParser {
         for (String rawLine : lines) {
             String line = rawLine.trim();
             if (line.startsWith("Название:")) {
-                if (name != null && !name.trim().isEmpty() && !value.trim().isEmpty()) {
+                if (name != null && !name.isEmpty()) {
                     results.add(new ReviewResultInput(name, value, unit, reference));
                 }
                 name = line.substring("Название:".length()).trim();
@@ -152,7 +152,7 @@ public final class OcrResultParser {
                 reference = line.substring("Референс:".length()).trim();
             }
         }
-        if (name != null && !name.trim().isEmpty() && !value.trim().isEmpty()) {
+        if (name != null && !name.isEmpty()) {
             results.add(new ReviewResultInput(name, value, unit, reference));
         }
         return results;

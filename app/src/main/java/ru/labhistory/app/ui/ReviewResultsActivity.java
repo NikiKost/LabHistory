@@ -4,7 +4,9 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.res.Configuration;
 import android.os.Bundle;
+import android.text.Editable;
 import android.text.InputType;
+import android.text.TextWatcher;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
@@ -20,8 +22,11 @@ import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
+import java.util.Locale;
 
 import ru.labhistory.app.R;
 import ru.labhistory.app.data.AnalysisDocumentEntity;
@@ -40,6 +45,7 @@ public class ReviewResultsActivity extends SecureActivity {
     private final LabDocumentParserRegistry parser = new LabDocumentParserRegistry();
     private ActivityReviewResultsBinding binding;
     private AnalysisRepository repository;
+    private AnalysisDocumentEntity document;
     private long documentId;
     private String ocrText;
     private String documentLabName;
@@ -65,6 +71,7 @@ public class ReviewResultsActivity extends SecureActivity {
 
         repository = new AnalysisRepository(this);
         binding.backButton.setOnClickListener(view -> finish());
+        binding.openOriginalButton.setOnClickListener(view -> DocumentOriginalViewer.open(this, document));
         binding.addRowButton.setOnClickListener(view -> addRow(new ReviewResultInput("", "", "", "")));
         binding.rebuildButton.setOnClickListener(view -> rebuildFromOcr());
         binding.saveButton.setOnClickListener(view -> saveResults());
@@ -100,6 +107,16 @@ public class ReviewResultsActivity extends SecureActivity {
             AnalysisDocumentEntity document,
             List<LabResultEntity> savedResults
     ) {
+        this.document = document;
+        String date = new SimpleDateFormat("dd.MM.yyyy", Locale.forLanguageTag("ru-RU"))
+                .format(new Date(document.analysisDate));
+        binding.analysisDateText.setText(getString(
+                "IMPORT".equals(document.analysisDateSource)
+                        ? R.string.review_analysis_date_missing : R.string.review_analysis_date,
+                date
+        ));
+        binding.openOriginalButton.setVisibility(
+                DocumentOriginalViewer.hasOriginal(document) ? View.VISIBLE : View.GONE);
         binding.documentText.setText(document.originalFileName);
         ocrText = document.ocrText;
         documentLabName = document.labName;
@@ -225,6 +242,11 @@ public class ReviewResultsActivity extends SecureActivity {
         ));
         card.addView(header);
 
+        TextView issueText = new TextView(this);
+        issueText.setTextColor(getColor(R.color.primary_dark));
+        issueText.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        card.addView(issueText);
+
         EditText nameField = addField(card, "Название показателя", input.testName, false);
         EditText valueField = addField(card, "Значение", input.value, true);
         EditText unitField = addField(card, "Единица измерения", input.unit, false);
@@ -239,12 +261,45 @@ public class ReviewResultsActivity extends SecureActivity {
 
         ResultRow row = new ResultRow(card, title, nameField, valueField, unitField, referenceField);
         rows.add(row);
+        TextWatcher issueWatcher = new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                renderRowIssue(row, issueText);
+            }
+        };
+        valueField.addTextChangedListener(issueWatcher);
+        unitField.addTextChangedListener(issueWatcher);
+        renderRowIssue(row, issueText);
         removeButton.setOnClickListener(view -> {
             rows.remove(row);
             binding.rowsContainer.removeView(card);
             updateRowNumbers();
         });
         updateRowNumbers();
+    }
+
+    private void renderRowIssue(ResultRow row, TextView issueText) {
+        boolean missingValue = text(row.valueField).isEmpty();
+        boolean missingUnit = text(row.unitField).isEmpty();
+        if (!missingValue && !missingUnit) {
+            issueText.setVisibility(View.GONE);
+            row.card.setBackgroundColor(getColor(R.color.surface_soft));
+            return;
+        }
+        int message = missingValue
+                ? (missingUnit ? R.string.review_missing_value_and_unit : R.string.review_missing_value)
+                : R.string.review_missing_unit;
+        issueText.setText(message);
+        issueText.setVisibility(View.VISIBLE);
+        row.card.setBackgroundResource(R.drawable.bg_review_incomplete);
     }
 
     private EditText addField(

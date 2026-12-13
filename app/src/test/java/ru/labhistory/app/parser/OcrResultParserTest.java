@@ -80,6 +80,21 @@ public class OcrResultParserTest {
     }
 
     @Test
+    public void parse_keepsStructuredPdfRowsWithMissingFields() {
+        String text = "=== Показатели из текстового слоя PDF ===\n"
+                + "Название: Глюкоза\nЗначение: \nЕдиница: ммоль/л\nРеференс: 4-6\n"
+                + "Название: Гемоглобин\nЗначение: 150\nЕдиница: \n";
+
+        List<ReviewResultInput> results = new OcrResultParser().parse(text);
+
+        assertEquals(2, results.size());
+        assertEquals("", results.get(0).value);
+        assertEquals("ммоль/л", results.get(0).unit);
+        assertEquals("150", results.get(1).value);
+        assertEquals("", results.get(1).unit);
+    }
+
+    @Test
     public void parse_readsStructuredPdfBlocksWithoutMovingFields() {
         String text = "=== Показатели из текстового слоя PDF ===\n\n"
                 + "Название: Тестовый показатель\n"

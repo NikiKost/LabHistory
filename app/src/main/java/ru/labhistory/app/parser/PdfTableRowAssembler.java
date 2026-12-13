@@ -73,7 +73,9 @@ public final class PdfTableRowAssembler {
                 continue;
             }
 
-            if (looksLikeValue(value) && containsLetter(name)) {
+            boolean missingValueWithOtherCells = value.isEmpty() && !unit.isEmpty()
+                    && !reference.isEmpty();
+            if ((looksLikeValue(value) || missingValueWithOtherCells) && containsLetter(name)) {
                 if (current != null) {
                     addIfValid(results, current);
                 }
@@ -160,7 +162,7 @@ public final class PdfTableRowAssembler {
     private void addIfValid(List<ReviewResultInput> results, Draft draft) {
         String name = clean(draft.name);
         String value = clean(draft.value);
-        if (!containsLetter(name) || value.isEmpty() || name.length() > 260) {
+        if (!containsLetter(name) || name.length() > 260) {
             return;
         }
         results.add(new ReviewResultInput(

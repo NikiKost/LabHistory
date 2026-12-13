@@ -48,7 +48,7 @@ final class PdfTextLayerExtractor {
         }
 
         List<ReviewResultInput> rows = new PdfTableRowAssembler().assemble(glyphs);
-        if (rows.size() < MIN_RESULT_ROWS) {
+        if (rows.size() < MIN_RESULT_ROWS || rows.stream().noneMatch(row -> !row.value.isEmpty())) {
             return new Extraction("", AnalysisDateExtractor.extract(rawText), pagesWithText, pageCount);
         }
         return new Extraction(
