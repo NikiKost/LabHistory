@@ -13,15 +13,20 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.Collections;
+import java.util.Set;
 
 import com.googlecode.tesseract.android.TessBaseAPI;
 
 import ru.labhistory.app.parser.AnalysisDateExtractor;
+import ru.labhistory.app.parser.LabDocumentParserRegistry;
 
 public final class LocalOcrEngine {
     private static final int MAX_DECODE_SIDE = 4200;
     private static final int MAX_PDF_RENDER_SIDE = 3400;
     private static final int MAX_PDF_PAGES = 25;
+    private static final int MIN_CONFIDENCE = 50;
+    private static final int MIN_TEXT_CHARACTERS = 20;
     private static final String[] MODEL_FILES = {"rus.traineddata", "eng.traineddata"};
 
     private final Context appContext;
@@ -33,14 +38,19 @@ public final class LocalOcrEngine {
     }
 
     public DocumentRecognitionResult recognize(File source, String sourceType) throws IOException {
+        String structuredText = "";
         Long textLayerDate = null;
+        Set<Integer> pagesWithText = Collections.emptySet();
         if ("PDF".equals(sourceType)) {
             try {
                 PdfTextLayerExtractor.Extraction extraction = pdfTextLayerExtractor.extract(source);
-                String textLayer = extraction.text.trim();
+                structuredText = extraction.text.trim();
                 textLayerDate = extraction.detectedAnalysisDate;
-                if (!textLayer.isEmpty()) {
-                    return new DocumentRecognitionResult(textLayer, textLayerDate);
+                if (!structuredText.isEmpty()) {
+                    pagesWithText = extraction.pagesWithText;
+                    if (pagesWithText.size() == extraction.pageCount) {
+                        return new DocumentRecognitionResult(structuredText, textLayerDate);
+                    }
                 }
             } catch (Exception ignored) {
                 // Scans and unsupported PDF layouts continue through local OCR.
@@ -53,14 +63,13 @@ public final class LocalOcrEngine {
             tess.recycle();
             throw new IOException("Не удалось запустить локальный модуль распознавания");
         }
-        tess.setPageSegMode(TessBaseAPI.PageSegMode.PSM_AUTO);
         tess.setVariable("preserve_interword_spaces", "1");
         tess.setVariable("user_defined_dpi", "300");
 
         try {
             String recognizedText;
             if ("PDF".equals(sourceType)) {
-                recognizedText = recognizePdf(tess, source);
+                recognizedText = recognizePdf(tess, source, pagesWithText);
             } else {
                 Bitmap decoded = decodeImage(source, MAX_DECODE_SIDE);
                 Bitmap bitmap = ImagePreprocessor.prepareForOcr(decoded);
@@ -71,23 +80,32 @@ public final class LocalOcrEngine {
                 }
             }
             Long detectedDate = AnalysisDateExtractor.extract(recognizedText);
+            if (!structuredText.isEmpty()) {
+                recognizedText = recognizedText.trim().isEmpty() ? structuredText
+                        : structuredText + "\n\n" + LabDocumentParserRegistry.SCANNED_PAGES_HEADER
+                        + "\n" + recognizedText;
+            }
             return new DocumentRecognitionResult(
-                    recognizedText,
-                    detectedDate != null ? detectedDate : textLayerDate
-            );
+                    recognizedText, textLayerDate != null ? textLayerDate : detectedDate);
         } finally {
             tess.recycle();
         }
     }
 
-    private String recognizePdf(TessBaseAPI tess, File source) throws IOException {
+    private String recognizePdf(TessBaseAPI tess, File source, Set<Integer> pagesWithText)
+            throws IOException {
         StringBuilder text = new StringBuilder();
         try (ParcelFileDescriptor descriptor = ParcelFileDescriptor.open(
                 source,
                 ParcelFileDescriptor.MODE_READ_ONLY
         ); PdfRenderer renderer = new PdfRenderer(descriptor)) {
-            int pageCount = Math.min(renderer.getPageCount(), MAX_PDF_PAGES);
-            for (int pageIndex = 0; pageIndex < pageCount; pageIndex++) {
+            int scannedPages = 0;
+            for (int pageIndex = 0; pageIndex < renderer.getPageCount()
+                    && scannedPages < MAX_PDF_PAGES; pageIndex++) {
+                if (pagesWithText.contains(pageIndex + 1)) {
+                    continue;
+                }
+                scannedPages++;
                 try (PdfRenderer.Page page = renderer.openPage(pageIndex)) {
                     float scale = Math.min(
                             4.5f,
@@ -126,10 +144,39 @@ public final class LocalOcrEngine {
     }
 
     private String recognizeBitmap(TessBaseAPI tess, Bitmap bitmap) {
+        OcrPass first = readBitmap(tess, bitmap, TessBaseAPI.PageSegMode.PSM_AUTO);
+        if (first.confidence >= MIN_CONFIDENCE && first.characters >= MIN_TEXT_CHARACTERS) {
+            return first.text;
+        }
+        OcrPass second = readBitmap(tess, bitmap, TessBaseAPI.PageSegMode.PSM_SPARSE_TEXT);
+        if (first.characters == 0 || (second.confidence > first.confidence
+                && second.characters >= Math.max(MIN_TEXT_CHARACTERS, first.characters))) {
+            return second.text;
+        }
+        return first.text;
+    }
+
+    private OcrPass readBitmap(TessBaseAPI tess, Bitmap bitmap, int pageSegMode) {
+        tess.setPageSegMode(pageSegMode);
         tess.setImage(bitmap);
-        String text = tess.getUTF8Text();
-        tess.clear();
-        return text == null ? "" : text;
+        try {
+            String text = tess.getUTF8Text();
+            return new OcrPass(text == null ? "" : text, tess.meanConfidence());
+        } finally {
+            tess.clear();
+        }
+    }
+
+    private static final class OcrPass {
+        final String text;
+        final int confidence;
+        final long characters;
+
+        OcrPass(String text, int confidence) {
+            this.text = text;
+            this.confidence = confidence;
+            this.characters = text.codePoints().filter(Character::isLetterOrDigit).count();
+        }
     }
 
     private Bitmap decodeImage(File source, int maxSide) throws IOException {

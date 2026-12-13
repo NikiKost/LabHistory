@@ -48,6 +48,26 @@ public class LabDocumentParserRegistryTest {
     }
 
     @Test
+    public void mixedPdfKeepsRowsFromTheTextLayerAndTheScan() {
+        ParsedAnalysis analysis = registry.parse(
+                "Lab4U",
+                "=== Показатели из текстового слоя PDF ===\n"
+                        + "Название: АЛТ\nЗначение: 18\nЕдиница: Ед/л\nРеференс: 0-41\n\n"
+                        + LabDocumentParserRegistry.SCANNED_PAGES_HEADER + "\n"
+                        + "--- Страница 2 ---\n"
+                        + "Наименование исследования Результат Единицы измерения Референс\n"
+                        + "Гемоглобин Tt 145 г/л 130-160\n"
+        );
+
+        assertEquals("Lab4U", analysis.labName);
+        assertEquals(2, analysis.results.size());
+        assertEquals("АЛТ", analysis.results.get(0).testName);
+        assertEquals("18", analysis.results.get(0).rawValue);
+        assertEquals("Гемоглобин", analysis.results.get(1).testName);
+        assertEquals("145", analysis.results.get(1).rawValue);
+    }
+
+    @Test
     public void unknownLabUsesSafeGenericParser() {
         ParsedAnalysis analysis = registry.parse(
                 "Не определена",

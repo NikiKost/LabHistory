@@ -11,8 +11,10 @@ import com.tom_roush.pdfbox.text.TextPosition;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 import ru.labhistory.app.domain.ReviewResultInput;
 import ru.labhistory.app.parser.AnalysisDateExtractor;
@@ -21,6 +23,7 @@ import ru.labhistory.app.parser.PdfTableRowAssembler;
 final class PdfTextLayerExtractor {
     static final String STRUCTURED_HEADER = "=== Показатели из текстового слоя PDF ===";
     private static final int MIN_RESULT_ROWS = 2;
+    private static final int MIN_PAGE_TEXT_CHARACTERS = 40;
 
     private final Context appContext;
 
@@ -31,6 +34,8 @@ final class PdfTextLayerExtractor {
     Extraction extract(File source) throws IOException {
         PDFBoxResourceLoader.init(appContext);
         List<PdfTableRowAssembler.Glyph> glyphs;
+        Set<Integer> pagesWithText;
+        int pageCount;
         String rawText;
         try (PDDocument document = PDDocument.load(source)) {
             PositionCollector collector = new PositionCollector();
@@ -38,15 +43,19 @@ final class PdfTextLayerExtractor {
             collector.setSuppressDuplicateOverlappingText(true);
             rawText = collector.getText(document);
             glyphs = collector.glyphs;
+            pagesWithText = collector.pagesWithText;
+            pageCount = document.getNumberOfPages();
         }
 
         List<ReviewResultInput> rows = new PdfTableRowAssembler().assemble(glyphs);
         if (rows.size() < MIN_RESULT_ROWS) {
-            return new Extraction("", AnalysisDateExtractor.extract(rawText));
+            return new Extraction("", AnalysisDateExtractor.extract(rawText), pagesWithText, pageCount);
         }
         return new Extraction(
                 toStructuredText(rows),
-                AnalysisDateExtractor.extract(rawText)
+                AnalysisDateExtractor.extract(rawText),
+                pagesWithText,
+                pageCount
         );
     }
 
@@ -68,16 +77,22 @@ final class PdfTextLayerExtractor {
     static final class Extraction {
         final String text;
         final Long detectedAnalysisDate;
+        final Set<Integer> pagesWithText;
+        final int pageCount;
 
-        Extraction(String text, Long detectedAnalysisDate) {
+        Extraction(String text, Long detectedAnalysisDate, Set<Integer> pagesWithText, int pageCount) {
             this.text = text == null ? "" : text;
             this.detectedAnalysisDate = detectedAnalysisDate;
+            this.pagesWithText = pagesWithText;
+            this.pageCount = pageCount;
         }
     }
 
     private static final class PositionCollector extends PDFTextStripper {
         final List<PdfTableRowAssembler.Glyph> glyphs = new ArrayList<>();
+        final Set<Integer> pagesWithText = new HashSet<>();
         int pageNumber;
+        long pageTextCharacters;
         float pageWidth;
         float pageHeight;
 
@@ -88,6 +103,7 @@ final class PdfTextLayerExtractor {
         @Override
         protected void startPage(PDPage page) throws IOException {
             pageNumber++;
+            pageTextCharacters = 0;
             pageWidth = page.getCropBox().getWidth();
             pageHeight = page.getCropBox().getHeight();
             super.startPage(page);
@@ -97,6 +113,10 @@ final class PdfTextLayerExtractor {
         protected void processTextPosition(TextPosition position) {
             String unicode = position.getUnicode();
             if (unicode != null && !unicode.isEmpty()) {
+                pageTextCharacters += unicode.codePoints().filter(Character::isLetterOrDigit).count();
+                if (pageTextCharacters >= MIN_PAGE_TEXT_CHARACTERS) {
+                    pagesWithText.add(pageNumber);
+                }
                 String fontName = "";
                 try {
                     fontName = position.getFont().getName().toLowerCase(Locale.ROOT);
