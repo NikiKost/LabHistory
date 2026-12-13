@@ -7,6 +7,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.TextWatcher;
@@ -30,6 +31,8 @@ import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import androidx.lifecycle.LiveData;
+import androidx.lifecycle.Lifecycle;
+import androidx.lifecycle.LifecycleEventObserver;
 
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -56,9 +59,7 @@ import ru.labhistory.app.update.UpdateDownloader;
 import ru.labhistory.app.update.UpdateInfo;
 
 public class MainActivity extends SecureActivity {
-    private static final String UPDATE_PREFS = "update_check";
-    private static final String KEY_LAST_UPDATE_CHECK = "last_update_check";
-    private static final long UPDATE_CHECK_INTERVAL_MS = 24L * 60L * 60L * 1000L;
+    private static final long UPDATE_CHECK_INTERVAL_MS = 5L * 60L * 1000L;
     private static final String BACKUP_PREFS = "backup_status";
     private static final String KEY_LAST_BACKUP_AT = "last_backup_at";
     private static final String KEY_BACKED_UP_DOCUMENTS = "backed_up_documents";
@@ -76,6 +77,10 @@ public class MainActivity extends SecureActivity {
     private LiveData<List<AnalysisDocumentEntity>> currentDocuments;
     private Uri pendingIncomingUri;
     private final Handler updateHandler = new Handler(Looper.getMainLooper());
+    private long lastUpdateAttempt = -1L;
+    private boolean updateCheckRunning;
+    private int lastOfferedUpdateVersion;
+    private UpdateInfo availableUpdate;
     private boolean updateInspectionRunning;
     private boolean updateReadyDialogShown;
     private boolean awaitingInstallPermission;
@@ -167,10 +172,12 @@ public class MainActivity extends SecureActivity {
             renderBackupStatus();
         });
         repository.ensureDefaultProfile();
-        checkForUpdates(false);
-        if (updateDownloader.hasPendingDownload()) {
-            inspectPendingUpdate();
-        }
+        getLifecycle().addObserver((LifecycleEventObserver) (owner, event) -> {
+            if (event == Lifecycle.Event.ON_RESUME) {
+                offerUpdateIfVisible(false);
+                checkForUpdates(false);
+            }
+        });
     }
 
     @Override
@@ -193,6 +200,7 @@ public class MainActivity extends SecureActivity {
     @Override
     protected void onDestroy() {
         updateHandler.removeCallbacksAndMessages(null);
+        updateChecker.close();
         clearPendingExportPassword();
         super.onDestroy();
     }
@@ -652,36 +660,35 @@ public class MainActivity extends SecureActivity {
     }
 
     private void checkForUpdates(boolean manual) {
-        if (!manual) {
-            long lastCheck = getSharedPreferences(UPDATE_PREFS, MODE_PRIVATE)
-                    .getLong(KEY_LAST_UPDATE_CHECK, 0L);
-            if (System.currentTimeMillis() - lastCheck < UPDATE_CHECK_INTERVAL_MS) {
-                return;
-            }
+        if (updateCheckRunning || (!manual && updateDownloader.hasPendingDownload())) {
+            return;
         }
-
+        long now = SystemClock.elapsedRealtime();
+        if (!manual && lastUpdateAttempt >= 0L
+                && now - lastUpdateAttempt < UPDATE_CHECK_INTERVAL_MS) {
+            return;
+        }
+        lastUpdateAttempt = now;
+        updateCheckRunning = true;
         binding.updateButton.setEnabled(false);
         binding.updateButton.setText("Проверяю обновления…");
         updateChecker.check(new UpdateChecker.Callback() {
             @Override
             public void onSuccess(UpdateInfo updateInfo) {
                 runOnUiThread(() -> {
-                    binding.updateButton.setEnabled(true);
-                    binding.updateButton.setText("Проверить обновления");
-                    getSharedPreferences(UPDATE_PREFS, MODE_PRIVATE)
-                            .edit()
-                            .putLong(KEY_LAST_UPDATE_CHECK, System.currentTimeMillis())
-                            .apply();
-
-                    if (updateInfo.versionCode > BuildConfig.VERSION_CODE
-                            && Build.VERSION.SDK_INT >= updateInfo.minimumAndroid) {
-                        showAvailableUpdate(updateInfo);
-                    } else if (manual) {
-                        Toast.makeText(
-                                MainActivity.this,
-                                "Установлена актуальная версия " + BuildConfig.VERSION_NAME,
-                                Toast.LENGTH_LONG
-                        ).show();
+                    if (!finishUpdateCheck()) {
+                        return;
+                    }
+                    boolean newer = updateInfo.versionCode > BuildConfig.VERSION_CODE;
+                    boolean compatible = Build.VERSION.SDK_INT >= updateInfo.minimumAndroid;
+                    availableUpdate = newer && compatible ? updateInfo : null;
+                    if (availableUpdate != null) {
+                        offerUpdateIfVisible(manual);
+                    } else if (manual && isUpdateScreenResumed()) {
+                        String message = newer
+                                ? "Версия " + updateInfo.versionName + " требует более нового Android"
+                                : "Установлена актуальная версия " + BuildConfig.VERSION_NAME;
+                        Toast.makeText(MainActivity.this, message, Toast.LENGTH_LONG).show();
                     }
                 });
             }
@@ -689,9 +696,7 @@ public class MainActivity extends SecureActivity {
             @Override
             public void onError(Exception error) {
                 runOnUiThread(() -> {
-                    binding.updateButton.setEnabled(true);
-                    binding.updateButton.setText("Проверить обновления");
-                    if (manual) {
+                    if (finishUpdateCheck() && manual && isUpdateScreenResumed()) {
                         Toast.makeText(
                                 MainActivity.this,
                                 "Не удалось проверить обновления: " + safeMessage(error),
@@ -701,6 +706,31 @@ public class MainActivity extends SecureActivity {
                 });
             }
         });
+    }
+
+    private boolean finishUpdateCheck() {
+        updateCheckRunning = false;
+        if (isFinishing() || isDestroyed()) {
+            return false;
+        }
+        binding.updateButton.setEnabled(true);
+        binding.updateButton.setText("Проверить обновления");
+        return true;
+    }
+
+    private boolean isUpdateScreenResumed() {
+        return getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.RESUMED);
+    }
+
+    private void offerUpdateIfVisible(boolean manual) {
+        if (availableUpdate == null || updateDownloader.hasPendingDownload()
+                || (!manual && lastOfferedUpdateVersion == availableUpdate.versionCode)) {
+            return;
+        }
+        if (isUpdateScreenResumed()) {
+            lastOfferedUpdateVersion = availableUpdate.versionCode;
+            showAvailableUpdate(availableUpdate);
+        }
     }
 
     private void showAvailableUpdate(UpdateInfo updateInfo) {

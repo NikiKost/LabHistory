@@ -30,7 +30,9 @@ public final class UpdateChecker {
                 connection.setRequestMethod("GET");
                 connection.setConnectTimeout(10_000);
                 connection.setReadTimeout(15_000);
+                connection.setUseCaches(false);
                 connection.setInstanceFollowRedirects(true);
+                connection.setRequestProperty("Cache-Control", "no-cache");
                 connection.setRequestProperty("Accept", "application/json");
                 connection.setRequestProperty("User-Agent", "LabHistory-Android/" + BuildConfig.VERSION_NAME);
 
@@ -52,6 +54,10 @@ public final class UpdateChecker {
                 }
             }
         });
+    }
+
+    public void close() {
+        executor.shutdownNow();
     }
 
     private String readLimited(InputStream input) throws IOException {
