@@ -69,7 +69,11 @@ public interface AnalysisDao {
             + "ORDER BY r.canonicalName COLLATE NOCASE ASC")
     List<IndicatorSummary> getIndicatorSummaries(long profileId);
 
-    @Query("SELECT r.id AS resultId, d.analysisDate AS analysisDate, r.testName AS testName, "
+    @Query("SELECT r.id AS resultId, d.id AS documentId, d.analysisDate AS analysisDate, "
+            + "d.analysisDateSource AS analysisDateSource, "
+            + "d.originalFileName AS originalFileName, "
+            + "(d.localPath IS NOT NULL AND COALESCE(d.sourceType, '') <> 'MANUAL') AS hasOriginal, "
+            + "r.testName AS testName, "
             + "r.rawValue AS rawValue, "
             + "r.numericValue AS numericValue, COALESCE(r.canonicalUnit, r.unit, '') AS unit, "
             + "r.referenceLow AS referenceLow, r.referenceHigh AS referenceHigh, "

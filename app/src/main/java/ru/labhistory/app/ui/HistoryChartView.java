@@ -5,6 +5,8 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.util.AttributeSet;
+import android.view.GestureDetector;
+import android.view.MotionEvent;
 import android.view.View;
 
 import androidx.annotation.Nullable;
@@ -22,12 +24,20 @@ import ru.labhistory.app.data.IndicatorMeasurement;
 import ru.labhistory.app.parser.ReferenceRangeEvaluator;
 
 public class HistoryChartView extends View {
+    interface OnPointSelectedListener {
+        void onPointsSelected(List<IndicatorMeasurement> measurements);
+    }
+
     private final Paint gridPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint linePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint pointPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint outOfRangePointPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final List<PointValue> points = new ArrayList<>();
+    private final GestureDetector gestures;
+    private OnPointSelectedListener pointListener;
+    private PointValue tappedPoint;
+    private boolean pointsLaidOut;
     private final DecimalFormat valueFormat = new DecimalFormat("0.###");
     private final SimpleDateFormat dateFormat = new SimpleDateFormat(
             "dd.MM.yy",
@@ -40,6 +50,18 @@ public class HistoryChartView extends View {
 
     public HistoryChartView(Context context, @Nullable AttributeSet attrs) {
         super(context, attrs);
+        gestures = new GestureDetector(context, new GestureDetector.SimpleOnGestureListener() {
+            @Override
+            public boolean onDown(MotionEvent event) {
+                return true;
+            }
+
+            @Override
+            public boolean onSingleTapUp(MotionEvent event) {
+                tappedPoint = findNearestPoint(event.getX(), event.getY());
+                return tappedPoint != null && performClick();
+            }
+        });
         gridPaint.setColor(ContextCompat.getColor(context, R.color.chart_grid));
         gridPaint.setStrokeWidth(dp(1));
         linePaint.setColor(ContextCompat.getColor(context, R.color.primary));
@@ -56,6 +78,7 @@ public class HistoryChartView extends View {
     }
 
     public void setMeasurements(List<IndicatorMeasurement> measurements) {
+        pointsLaidOut = false;
         points.clear();
         int outOfRangeCount = 0;
         if (measurements != null) {
@@ -68,11 +91,11 @@ public class HistoryChartView extends View {
                     );
                     boolean outOfRange = status == ReferenceRangeEvaluator.Status.BELOW
                             || status == ReferenceRangeEvaluator.Status.ABOVE;
-                    points.add(new PointValue(
-                            measurement.analysisDate,
-                            Double.parseDouble(measurement.numericValue),
-                            outOfRange
-                    ));
+                    double value = Double.parseDouble(measurement.numericValue);
+                    if (!Double.isFinite(value)) {
+                        continue;
+                    }
+                    points.add(new PointValue(measurement, value, outOfRange));
                     if (outOfRange) {
                         outOfRangeCount++;
                     }
@@ -81,15 +104,74 @@ public class HistoryChartView extends View {
                 }
             }
         }
-        setContentDescription(
-                "График по " + points.size() + " измерениям; вне референса: " + outOfRangeCount
-        );
+        setContentDescription(getContext().getString(
+                R.string.chart_accessibility_summary, points.size(), outOfRangeCount));
+        updateInteractivity();
         invalidate();
+    }
+
+    void setOnPointSelectedListener(OnPointSelectedListener listener) {
+        pointListener = listener;
+        updateInteractivity();
+    }
+
+    private void updateInteractivity() {
+        boolean interactive = pointListener != null && !points.isEmpty();
+        setClickable(interactive);
+        setFocusable(interactive);
+    }
+
+    @Override
+    public boolean onTouchEvent(MotionEvent event) {
+        if (!isClickable()) {
+            return super.onTouchEvent(event);
+        }
+        gestures.onTouchEvent(event);
+        return true;
+    }
+
+    @Override
+    public boolean performClick() {
+        super.performClick();
+        PointValue selected = tappedPoint;
+        tappedPoint = null;
+        if (pointListener == null || points.isEmpty()) {
+            return false;
+        }
+        List<IndicatorMeasurement> matches = new ArrayList<>();
+        for (PointValue point : points) {
+            // Accessibility and keyboard clicks have no touch coordinate.
+            if (selected == null || (point.x == selected.x && point.y == selected.y)) {
+                matches.add(point.measurement);
+            }
+        }
+        pointListener.onPointsSelected(matches);
+        return true;
+    }
+
+    private PointValue findNearestPoint(float x, float y) {
+        if (!pointsLaidOut) {
+            return null;
+        }
+        float radius = dp(24);
+        float closestDistance = radius * radius;
+        PointValue closest = null;
+        for (PointValue point : points) {
+            float dx = x - point.x;
+            float dy = y - point.y;
+            float distance = dx * dx + dy * dy;
+            if (distance <= closestDistance) {
+                closest = point;
+                closestDistance = distance;
+            }
+        }
+        return closest;
     }
 
     @Override
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
+        pointsLaidOut = false;
         if (points.isEmpty()) {
             return;
         }
@@ -139,6 +221,8 @@ public class HistoryChartView extends View {
             }
             float y = (float) (bottom - (bottom - top)
                     * (point.value - graphMin) / (graphMax - graphMin));
+            point.x = x;
+            point.y = y;
             if (index == 0) {
                 path.moveTo(x, y);
             } else {
@@ -147,25 +231,15 @@ public class HistoryChartView extends View {
         }
         canvas.drawPath(path, linePaint);
 
-        for (int index = 0; index < points.size(); index++) {
-            PointValue point = points.get(index);
-            float x;
-            if (maxDate == minDate) {
-                x = points.size() == 1
-                        ? (left + right) / 2f
-                        : left + (right - left) * index / (points.size() - 1f);
-            } else {
-                x = left + (right - left) * (point.date - minDate) / (float) (maxDate - minDate);
-            }
-            float y = (float) (bottom - (bottom - top)
-                    * (point.value - graphMin) / (graphMax - graphMin));
+        for (PointValue point : points) {
             canvas.drawCircle(
-                    x,
-                    y,
+                    point.x,
+                    point.y,
                     dp(5),
                     point.outOfRange ? outOfRangePointPaint : pointPaint
             );
         }
+        pointsLaidOut = true;
 
         String firstDate = dateFormat.format(new Date(minDate));
         String lastDate = dateFormat.format(new Date(maxDate));
@@ -185,12 +259,16 @@ public class HistoryChartView extends View {
     }
 
     private static final class PointValue {
+        final IndicatorMeasurement measurement;
         final long date;
         final double value;
         final boolean outOfRange;
+        float x;
+        float y;
 
-        PointValue(long date, double value, boolean outOfRange) {
-            this.date = date;
+        PointValue(IndicatorMeasurement measurement, double value, boolean outOfRange) {
+            this.measurement = measurement;
+            this.date = measurement.analysisDate;
             this.value = value;
             this.outOfRange = outOfRange;
         }

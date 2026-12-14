@@ -22,8 +22,8 @@ android {
         applicationId 'ru.labhistory.app'
         minSdk 26
         targetSdk 36
-        versionCode 27
-        versionName '0.17.5'
+        versionCode 28
+        versionName '0.17.6'
 
         buildConfigField 'String', 'UPDATE_MANIFEST_URL', '"https://github.com/NikiKost/LabHistory/releases/latest/download/update.json"'
 

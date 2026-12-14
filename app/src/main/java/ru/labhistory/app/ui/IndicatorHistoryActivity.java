@@ -34,6 +34,7 @@ import java.util.Locale;
 import java.util.Set;
 
 import ru.labhistory.app.R;
+import ru.labhistory.app.data.AnalysisDocumentEntity;
 import ru.labhistory.app.data.AnalysisRepository;
 import ru.labhistory.app.data.IndicatorMeasurement;
 import ru.labhistory.app.databinding.ActivityIndicatorHistoryBinding;
@@ -100,6 +101,7 @@ public class IndicatorHistoryActivity extends SecureActivity {
         binding.backButton.setOnClickListener(view -> finish());
         binding.aboutAnalysisButton.setOnClickListener(view -> openAnalysisDescription());
         binding.renameIndicatorButton.setOnClickListener(view -> showRenameDialog());
+        binding.chartView.setOnPointSelectedListener(this::showChartSelection);
         configureFilters();
         loadMeasurements();
     }
@@ -304,13 +306,90 @@ public class IndicatorHistoryActivity extends SecureActivity {
         boolean empty = measurements == null || measurements.isEmpty();
         binding.emptyText.setVisibility(empty ? View.VISIBLE : View.GONE);
         binding.chartView.setVisibility(empty ? View.GONE : View.VISIBLE);
+        binding.chartView.setMeasurements(measurements);
         if (empty) {
             return;
         }
 
-        binding.chartView.setMeasurements(measurements);
         for (int index = measurements.size() - 1; index >= 0; index--) {
             addMeasurementRow(measurements.get(index));
+        }
+    }
+
+    private void showChartSelection(List<IndicatorMeasurement> measurements) {
+        if (measurements.size() == 1) {
+            showChartMeasurement(measurements.get(0));
+        } else if (!measurements.isEmpty()) {
+            String[] options = new String[measurements.size()];
+            for (int i = 0; i < measurements.size(); i++) {
+                IndicatorMeasurement measurement = measurements.get(i);
+                String source = measurement.hasOriginal && measurement.originalFileName != null
+                        ? measurement.originalFileName : displayLab(measurement.labName);
+                options[i] = measurementDate(measurement) + "\n"
+                        + measurementValue(measurement) + " • " + source;
+            }
+            new AlertDialog.Builder(this)
+                    .setTitle(R.string.chart_select_measurement)
+                    .setItems(options, (dialog, choice) -> showChartMeasurement(measurements.get(choice)))
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .show();
+        }
+    }
+
+    private void showChartMeasurement(IndicatorMeasurement measurement) {
+        String message = measurementDate(measurement) + "\n" + measurementValue(measurement);
+        AlertDialog.Builder dialog = new AlertDialog.Builder(this)
+                .setTitle(measurement.testName)
+                .setNegativeButton(R.string.chart_close_measurement, null);
+        if (measurement.hasOriginal) {
+            dialog.setPositiveButton(R.string.open_original,
+                    (ignored, which) -> openMeasurementOriginal(measurement.documentId));
+        } else {
+            message += "\n\n" + getString(R.string.chart_no_original);
+        }
+        dialog.setMessage(message).show();
+    }
+
+    private String measurementDate(IndicatorMeasurement measurement) {
+        String date = dateFormat.format(new Date(measurement.analysisDate));
+        return getString("IMPORT".equals(measurement.analysisDateSource)
+                ? R.string.review_analysis_date_missing : R.string.review_analysis_date, date);
+    }
+
+    private String measurementValue(IndicatorMeasurement measurement) {
+        String value = measurement.numericValue.replace('.', ',');
+        if (measurement.unit == null || measurement.unit.isEmpty()) {
+            return getString(R.string.chart_value_without_unit, value);
+        }
+        return getString(R.string.chart_value_with_unit, value, measurement.unit);
+    }
+
+    private void openMeasurementOriginal(long documentId) {
+        repository.loadDocument(documentId, new AnalysisRepository.Callback<>() {
+            @Override
+            public void onSuccess(AnalysisDocumentEntity document) {
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) {
+                        return;
+                    }
+                    if (document.profileId == profileId && DocumentOriginalViewer.hasOriginal(document)) {
+                        DocumentOriginalViewer.open(IndicatorHistoryActivity.this, document);
+                    } else {
+                        showMissingOriginal();
+                    }
+                });
+            }
+
+            @Override
+            public void onError(Exception error) {
+                runOnUiThread(IndicatorHistoryActivity.this::showMissingOriginal);
+            }
+        });
+    }
+
+    private void showMissingOriginal() {
+        if (!isFinishing() && !isDestroyed()) {
+            Toast.makeText(this, R.string.original_missing, Toast.LENGTH_LONG).show();
         }
     }
 

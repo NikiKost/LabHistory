@@ -95,7 +95,13 @@
     <string name="indicator_meta_format">%1$s • измерений: %2$d • последнее: %3$s</string>
     <string name="indicator_latest_below">Последнее: %1$s — ниже референса бланка</string>
     <string name="indicator_latest_above">Последнее: %1$s — выше референса бланка</string>
-    <string name="chart_note">График показывает сохранённые значения по датам. Красные точки выходят за референс, указанный в конкретном бланке; это не медицинская интерпретация.</string>
+    <string name="chart_note">Нажмите на точку, чтобы открыть измерение. Красные точки выходят за референс, указанный в бланке; это не медицинская интерпретация.</string>
+    <string name="chart_accessibility_summary">График. Измерений: %1$d. Вне референса: %2$d. Откройте список измерений.</string>
+    <string name="chart_select_measurement">Выберите измерение</string>
+    <string name="chart_value_with_unit">Значение: %1$s %2$s</string>
+    <string name="chart_value_without_unit">Значение: %1$s. Единица не указана</string>
+    <string name="chart_no_original">У этого измерения нет исходного файла</string>
+    <string name="chart_close_measurement">Закрыть</string>
     <string name="measurements_title">История измерений</string>
     <string name="measurements_empty">Нет числовых измерений для графика.</string>
     <string name="reference_status_below">Ниже референса, указанного в бланке</string>
