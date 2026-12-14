@@ -12,8 +12,10 @@ import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 import ru.labhistory.app.domain.ReviewResultInput;
@@ -51,9 +53,31 @@ final class PdfTextLayerExtractor {
         String labName = LabFormatDetector.detect(rawText);
         boolean invitro = "ИНВИТРО".equals(labName);
         PdfTableRowAssembler assembler = new PdfTableRowAssembler();
-        List<ReviewResultInput> rows = assembler.assemble(glyphs, invitro);
-        if (invitro && rows.size() < MIN_RESULT_ROWS) {
-            rows = assembler.assemble(glyphs);
+        List<ReviewResultInput> rows;
+        if ("Lab4U".equals(labName)) {
+            Map<Integer, List<PdfTableRowAssembler.Glyph>> byPage = new LinkedHashMap<>();
+            for (PdfTableRowAssembler.Glyph glyph : glyphs) {
+                byPage.computeIfAbsent(glyph.page, key -> new ArrayList<>()).add(glyph);
+            }
+            rows = new ArrayList<>();
+            Set<Integer> assembledPages = new HashSet<>();
+            for (Map.Entry<Integer, List<PdfTableRowAssembler.Glyph>> page : byPage.entrySet()) {
+                List<ReviewResultInput> pageRows = assembler.assembleLab4u(page.getValue());
+                if (!pageRows.isEmpty()) {
+                    rows.addAll(pageRows);
+                    assembledPages.add(page.getKey());
+                }
+            }
+            if (!rows.isEmpty()) {
+                pagesWithText = assembledPages;
+            } else {
+                rows = assembler.assemble(glyphs);
+            }
+        } else {
+            rows = assembler.assemble(glyphs, invitro);
+            if (invitro && rows.size() < MIN_RESULT_ROWS) {
+                rows = assembler.assemble(glyphs);
+            }
         }
         if (rows.size() < MIN_RESULT_ROWS || rows.stream().noneMatch(row -> !row.value.isEmpty())) {
             return new Extraction("", AnalysisDateExtractor.extract(rawText), pagesWithText, pageCount);

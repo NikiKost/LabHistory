@@ -86,6 +86,36 @@ public class PdfTableRowAssemblerTest {
         assertEquals("< 31", rows.get(0).referenceText);
     }
 
+    @Test
+    public void assembleLab4uSeparatesArrowsAndKeepsResultsWithDifferentUnits() {
+        List<ReviewResultInput> rows = new PdfTableRowAssembler().assembleLab4u(List.of(
+                glyph(1, 87, 55, "Наименование теста", true),
+                glyph(1, 398, 55, "Единицы", true),
+                glyph(1, 489, 55, "Референсные", true),
+                glyph(1, 46, 84, "Показатель А", false),
+                glyph(1, 330, 84, "↑", true),
+                glyph(1, 342, 84, "11.250", true),
+                glyph(1, 397, 84, "мкг/л", false),
+                glyph(1, 493, 84, "<12", false),
+                glyph(1, 46, 102, "Показатель А", false),
+                glyph(1, 330, 102, "↓", true),
+                glyph(1, 342, 102, "8.5", true),
+                glyph(1, 397, 102, "%", false),
+                glyph(1, 493, 102, "10-20", false),
+                glyph(2, 46, 40, "Строка перед заголовком", false),
+                glyph(2, 342, 40, "99", true)
+        ));
+
+        assertEquals(2, rows.size());
+        assertEquals("Показатель А", rows.get(0).testName);
+        assertEquals("11.250", rows.get(0).value);
+        assertEquals("мкг/л", rows.get(0).unit);
+        assertEquals("<12", rows.get(0).referenceText);
+        assertEquals("8.5", rows.get(1).value);
+        assertEquals("%", rows.get(1).unit);
+        assertEquals("10-20", rows.get(1).referenceText);
+    }
+
     private PdfTableRowAssembler.Glyph glyph(
             int page,
             float x,
