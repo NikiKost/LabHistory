@@ -2,12 +2,8 @@ package ru.labhistory.app.ocr;
 
 import android.content.Context;
 import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
-import android.graphics.Matrix;
 import android.graphics.pdf.PdfRenderer;
 import android.os.ParcelFileDescriptor;
-
-import androidx.exifinterface.media.ExifInterface;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -18,6 +14,7 @@ import java.util.Set;
 
 import com.googlecode.tesseract.android.TessBaseAPI;
 
+import ru.labhistory.app.domain.PhotoCrop;
 import ru.labhistory.app.parser.AnalysisDateExtractor;
 import ru.labhistory.app.parser.LabDocumentParserRegistry;
 
@@ -37,7 +34,8 @@ public final class LocalOcrEngine {
         pdfTextLayerExtractor = new PdfTextLayerExtractor(appContext);
     }
 
-    public DocumentRecognitionResult recognize(File source, String sourceType) throws IOException {
+    public DocumentRecognitionResult recognize(File source, String sourceType, PhotoCrop crop)
+            throws IOException {
         String structuredText = "";
         Long textLayerDate = null;
         Set<Integer> pagesWithText = Collections.emptySet();
@@ -71,8 +69,11 @@ public final class LocalOcrEngine {
             if ("PDF".equals(sourceType)) {
                 recognizedText = recognizePdf(tess, source, pagesWithText);
             } else {
-                Bitmap decoded = decodeImage(source, MAX_DECODE_SIDE);
-                Bitmap bitmap = ImagePreprocessor.prepareForOcr(decoded);
+                Bitmap decoded = PhotoBitmapLoader.decode(source, MAX_DECODE_SIDE);
+                if (crop != null) {
+                    decoded = PhotoBitmapLoader.applyCrop(decoded, crop);
+                }
+                Bitmap bitmap = ImagePreprocessor.prepareForOcr(decoded, crop == null);
                 try {
                     recognizedText = recognizeBitmap(tess, bitmap);
                 } finally {
@@ -176,67 +177,6 @@ public final class LocalOcrEngine {
             this.text = text;
             this.confidence = confidence;
             this.characters = text.codePoints().filter(Character::isLetterOrDigit).count();
-        }
-    }
-
-    private Bitmap decodeImage(File source, int maxSide) throws IOException {
-        BitmapFactory.Options bounds = new BitmapFactory.Options();
-        bounds.inJustDecodeBounds = true;
-        BitmapFactory.decodeFile(source.getAbsolutePath(), bounds);
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
-            throw new IOException("Не удалось прочитать изображение");
-        }
-
-        int sampleSize = 1;
-        while (Math.max(bounds.outWidth, bounds.outHeight) / sampleSize > maxSide) {
-            sampleSize *= 2;
-        }
-
-        BitmapFactory.Options options = new BitmapFactory.Options();
-        options.inSampleSize = sampleSize;
-        options.inPreferredConfig = Bitmap.Config.ARGB_8888;
-        Bitmap decoded = BitmapFactory.decodeFile(source.getAbsolutePath(), options);
-        if (decoded == null) {
-            throw new IOException("Не удалось декодировать изображение");
-        }
-        return applyExifRotation(source, decoded);
-    }
-
-    private Bitmap applyExifRotation(File source, Bitmap bitmap) {
-        try {
-            ExifInterface exif = new ExifInterface(source.getAbsolutePath());
-            int orientation = exif.getAttributeInt(
-                    ExifInterface.TAG_ORIENTATION,
-                    ExifInterface.ORIENTATION_NORMAL
-            );
-            float rotation;
-            if (orientation == ExifInterface.ORIENTATION_ROTATE_90) {
-                rotation = 90f;
-            } else if (orientation == ExifInterface.ORIENTATION_ROTATE_180) {
-                rotation = 180f;
-            } else if (orientation == ExifInterface.ORIENTATION_ROTATE_270) {
-                rotation = 270f;
-            } else {
-                return bitmap;
-            }
-
-            Matrix matrix = new Matrix();
-            matrix.postRotate(rotation);
-            Bitmap rotated = Bitmap.createBitmap(
-                    bitmap,
-                    0,
-                    0,
-                    bitmap.getWidth(),
-                    bitmap.getHeight(),
-                    matrix,
-                    true
-            );
-            if (rotated != bitmap) {
-                bitmap.recycle();
-            }
-            return rotated;
-        } catch (IOException ignored) {
-            return bitmap;
         }
     }
 

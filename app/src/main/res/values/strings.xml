@@ -44,6 +44,14 @@
     <string name="original_open_failed">Не удалось открыть исходный файл</string>
     <string name="recognize_text">Обработать документ</string>
     <string name="recognize_again">Обработать заново</string>
+    <string name="photo_crop_open">Повернуть или обрезать фото</string>
+    <string name="photo_crop_title">Подготовка фото</string>
+    <string name="photo_crop_hint">Подгоните рамку под бланк. Потяните за угол или край, чтобы изменить размер, или за середину, чтобы сдвинуть рамку.</string>
+    <string name="photo_crop_preview">Фото с рамкой для обрезки</string>
+    <string name="photo_crop_rotate">Повернуть на 90°</string>
+    <string name="photo_crop_reset">Сбросить</string>
+    <string name="photo_crop_apply">Распознать область</string>
+    <string name="photo_crop_load_error">Не удалось открыть фото для обрезки</string>
     <string name="results_title">Результаты</string>
     <string name="ocr_title">Извлечённый текст</string>
     <string name="ocr_warning">Проверьте текст по оригиналу: чтение PDF и OCR могут ошибаться в цифрах и единицах измерения.</string>

@@ -10,6 +10,8 @@ import android.view.View;
 import android.widget.DatePicker;
 import android.widget.Toast;
 
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AlertDialog;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
@@ -31,6 +33,7 @@ import ru.labhistory.app.data.AnalysisDocumentEntity;
 import ru.labhistory.app.data.AnalysisRepository;
 import ru.labhistory.app.data.LabResultEntity;
 import ru.labhistory.app.databinding.ActivityDocumentDetailBinding;
+import ru.labhistory.app.domain.PhotoCrop;
 
 public class DocumentDetailActivity extends SecureActivity {
     private static final String EXTRA_DOCUMENT_ID = "document_id";
@@ -48,6 +51,19 @@ public class DocumentDetailActivity extends SecureActivity {
     private Bitmap previewBitmap;
     private String previewPath;
     private long documentId;
+
+    private final ActivityResultLauncher<Intent> photoCropLauncher = registerForActivityResult(
+            new ActivityResultContracts.StartActivityForResult(),
+            result -> {
+                Intent data = result.getData();
+                if (result.getResultCode() == RESULT_OK && data != null) {
+                    PhotoCrop crop = PhotoCropActivity.readCrop(data.getExtras());
+                    if (crop != null) {
+                        recognizeDocument(crop);
+                    }
+                }
+            }
+    );
 
     public static Intent createIntent(Context context, long documentId) {
         return new Intent(context, DocumentDetailActivity.class)
@@ -71,7 +87,16 @@ public class DocumentDetailActivity extends SecureActivity {
         repository = new AnalysisRepository(this);
         binding.backButton.setOnClickListener(view -> finish());
         binding.openOriginalButton.setOnClickListener(view -> DocumentOriginalViewer.open(this, document));
-        binding.recognizeButton.setOnClickListener(view -> recognizeDocument());
+        binding.recognizeButton.setOnClickListener(view -> {
+            if (document == null) {
+                return;
+            }
+            if ("IMAGE".equals(document.sourceType)) {
+                photoCropLauncher.launch(PhotoCropActivity.createIntent(this, documentId));
+            } else {
+                recognizeDocument(null);
+            }
+        });
         binding.saveTextButton.setOnClickListener(view -> saveReviewedText());
         binding.reviewResultsButton.setOnClickListener(view -> openResultsReview());
         binding.changeDateButton.setOnClickListener(view -> showDatePicker());
@@ -139,9 +164,12 @@ public class DocumentDetailActivity extends SecureActivity {
                 || document.importStatus.startsWith("Обработка"));
         binding.progressBar.setVisibility(recognizing ? View.VISIBLE : View.GONE);
         binding.recognizeButton.setEnabled(!recognizing);
-        binding.recognizeButton.setText(document.ocrText == null
-                ? R.string.recognize_text
-                : R.string.recognize_again);
+        if ("IMAGE".equals(document.sourceType)) {
+            binding.recognizeButton.setText(R.string.photo_crop_open);
+        } else {
+            binding.recognizeButton.setText(document.ocrText == null
+                    ? R.string.recognize_text : R.string.recognize_again);
+        }
 
         String ocrText = document.ocrText == null ? "" : document.ocrText;
         if (!binding.ocrText.hasFocus()
@@ -234,10 +262,10 @@ public class DocumentDetailActivity extends SecureActivity {
         });
     }
 
-    private void recognizeDocument() {
+    private void recognizeDocument(PhotoCrop crop) {
         binding.recognizeButton.setEnabled(false);
         binding.progressBar.setVisibility(View.VISIBLE);
-        repository.recognizeDocument(documentId, new AnalysisRepository.Callback<>() {
+        repository.recognizeDocument(documentId, crop, new AnalysisRepository.Callback<>() {
             @Override
             public void onSuccess(AnalysisDocumentEntity value) {
                 runOnUiThread(() -> {

@@ -15,7 +15,11 @@ final class ImagePreprocessor {
     }
 
     static Bitmap prepareForOcr(Bitmap source) {
-        Bitmap cropped = cropToPaper(source);
+        return prepareForOcr(source, true);
+    }
+
+    static Bitmap prepareForOcr(Bitmap source, boolean cropAutomatically) {
+        Bitmap cropped = cropAutomatically ? cropToPaper(source) : source;
         if (cropped != source) {
             source.recycle();
         }

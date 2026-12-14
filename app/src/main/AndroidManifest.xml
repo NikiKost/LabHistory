@@ -29,6 +29,10 @@
             android:exported="false" />
 
         <activity
+            android:name=".ui.PhotoCropActivity"
+            android:exported="false" />
+
+        <activity
             android:name=".ui.ReviewResultsActivity"
             android:exported="false" />
 

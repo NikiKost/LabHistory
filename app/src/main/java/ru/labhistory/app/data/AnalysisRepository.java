@@ -17,6 +17,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 import ru.labhistory.app.domain.ManualResultInput;
+import ru.labhistory.app.domain.PhotoCrop;
 import ru.labhistory.app.domain.ReviewResultInput;
 import ru.labhistory.app.export.CsvProfileExporter;
 import ru.labhistory.app.importer.DocumentImporter;
@@ -465,6 +466,14 @@ public class AnalysisRepository {
     }
 
     public void recognizeDocument(long documentId, Callback<AnalysisDocumentEntity> callback) {
+        recognizeDocument(documentId, null, callback);
+    }
+
+    public void recognizeDocument(
+            long documentId,
+            PhotoCrop crop,
+            Callback<AnalysisDocumentEntity> callback
+    ) {
         executor.execute(() -> {
             AnalysisDocumentEntity document = null;
             try {
@@ -475,6 +484,9 @@ public class AnalysisRepository {
                 if (document.localPath == null || "MANUAL".equals(document.sourceType)) {
                     throw new IllegalArgumentException("У этого документа нет файла для обработки");
                 }
+                if (crop != null && !"IMAGE".equals(document.sourceType)) {
+                    throw new IllegalArgumentException("Обрезка доступна только для фотографий");
+                }
 
                 File source = requireManagedDocument(document.localPath);
                 if (!source.isFile()) {
@@ -482,7 +494,7 @@ public class AnalysisRepository {
                 }
 
                 database.analysisDao().updateStatus(documentId, "Обработка на устройстве…");
-                DocumentRecognitionResult recognition = ocrEngine.recognize(source, document.sourceType);
+                DocumentRecognitionResult recognition = ocrEngine.recognize(source, document.sourceType, crop);
                 String recognizedText = recognition.text.trim();
                 if (recognizedText.isEmpty()) {
                     throw new IOException("Текст не найден. Попробуйте более чёткое фото");
