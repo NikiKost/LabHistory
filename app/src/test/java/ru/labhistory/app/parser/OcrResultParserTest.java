@@ -37,6 +37,37 @@ public class OcrResultParserTest {
     }
 
     @Test
+    public void parse_keepsInequalityReferencesAndIgnoresOrphanNumbers() {
+        String text = "Название теста Результат Ед. изм. Норма\n"
+                + "АлАТ 18 Ед/л < 41\n"
+                + "0.70 | 0.10-2.00\n7.20 4.00-12.50\n"
+                + "Креатинин 84 мкмоль/л 62–106";
+
+        List<ReviewResultInput> results = new OcrResultParser().parse(text);
+
+        assertEquals(2, results.size());
+        assertEquals("< 41", results.get(0).referenceText);
+        assertEquals("Креатинин", results.get(1).testName);
+        assertEquals("84", results.get(1).value);
+        assertEquals("мкмоль/л", results.get(1).unit);
+    }
+
+    @Test
+    public void parse_preservesUnreadableTableCellsForReview() {
+        List<ReviewResultInput> rows = new OcrResultParser().parse(
+                "Креатинин    84    MKMONb/n    62-106\n"
+                        + "Базофилы    0.70    4    0.10-2.00\n"
+                        + "Эозинофилы    .    %    0.80-6.20");
+
+        assertEquals(3, rows.size());
+        assertEquals("мкмоль/л", rows.get(0).unit);
+        assertEquals("", rows.get(1).unit);
+        assertEquals("", rows.get(2).value);
+        assertEquals("%", rows.get(2).unit);
+        assertEquals("0.80-6.20", rows.get(2).referenceText);
+    }
+
+    @Test
     public void parse_emptyTextReturnsNoRows() {
         assertEquals(0, new OcrResultParser().parse("  ").size());
     }

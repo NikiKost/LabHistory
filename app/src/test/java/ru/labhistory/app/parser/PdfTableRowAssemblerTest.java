@@ -65,6 +65,27 @@ public class PdfTableRowAssemblerTest {
         assertEquals("ммоль/л", results.get(1).unit);
     }
 
+    @Test
+    public void assembleInvitroKeepsReferenceSeparateFromComments() {
+        List<ReviewResultInput> rows = new PdfTableRowAssembler().assemble(List.of(
+                glyph(1, 22, 60, "Исследование", false),
+                glyph(1, 155, 60, "Результат", false),
+                glyph(1, 20, 100, "АлАТ", false),
+                glyph(1, 154, 100, "14", true),
+                glyph(1, 239, 100, "Ед/л", false),
+                glyph(1, 308, 100, "< 31", false),
+                glyph(1, 400, 100, "Комментарий 5-10", false),
+                glyph(1, 400, 115, "1 триместр: 1-3", false),
+                glyph(1, 20, 130, "Исполнитель врач", false)
+        ), true);
+
+        assertEquals(1, rows.size());
+        assertEquals("АлАТ", rows.get(0).testName);
+        assertEquals("14", rows.get(0).value);
+        assertEquals("Ед/л", rows.get(0).unit);
+        assertEquals("< 31", rows.get(0).referenceText);
+    }
+
     private PdfTableRowAssembler.Glyph glyph(
             int page,
             float x,

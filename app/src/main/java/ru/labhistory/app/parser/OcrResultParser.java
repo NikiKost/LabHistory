@@ -11,8 +11,8 @@ import ru.labhistory.app.domain.ReviewResultInput;
 public final class OcrResultParser {
     private static final String STRUCTURED_HEADER = "=== Показатели из текстового слоя PDF ===";
     private static final String NUMBER = "[-+]?\\d+(?:[.,]\\d+)?";
-    private static final String REFERENCE = "(?:[<>≤≥]?\\s*)?" + NUMBER
-            + "\\s*(?:[-–—]|\\.\\.)\\s*" + NUMBER;
+    private static final String REFERENCE = "(?:[<>≤≥]=?\\s*" + NUMBER
+            + "|" + NUMBER + "\\s*(?:[-–—]|\\.\\.)\\s*" + NUMBER + ")";
     private static final Pattern COMPLETE_ROW = Pattern.compile(
             "^[|:;`'\\s]*(.+(?:\\p{L}|\\)))\\s+([<>≤≥]?\\s*" + NUMBER + ")"
                     + "\\s+(.{1,24}?)\\s+(" + REFERENCE + ")[|:;\\s]*$"
@@ -24,9 +24,9 @@ public final class OcrResultParser {
     private static final Pattern VALUE_LINE = Pattern.compile(
             "^[|:;`'\\s]*([<>≤≥]?\\s*[-+]?\\d+(?:[.,]\\d+)?)\\s*(.*?)\\s*$"
     );
+    private static final Pattern VALUE_CELL = Pattern.compile("^[<>≤≥]?\\s*" + NUMBER + "$");
     private static final Pattern REFERENCE_LINE = Pattern.compile(
-            "^[|:;\\s]*(?:[<>≤≥]\\s*)?[-+]?\\d+(?:[.,]\\d+)?\\s*(?:[-–—]|\\.\\.)\\s*[-+]?\\d+(?:[.,]\\d+)?[|:;\\s]*$"
-    );
+            "^[|:;\\s]*" + REFERENCE + "[|:;\\s]*$");
 
     public List<ReviewResultInput> parse(String ocrText) {
         List<ReviewResultInput> results = new ArrayList<>();
@@ -76,6 +76,9 @@ public final class OcrResultParser {
             }
 
             ReviewResultInput completeRow = parseCompleteRow(rawLine);
+            if (completeRow == null) {
+                completeRow = parseAlignedRow(rawLine);
+            }
             if (completeRow != null) {
                 results.add(completeRow);
                 nameLines.clear();
@@ -98,7 +101,11 @@ public final class OcrResultParser {
             }
 
             Matcher valueMatcher = VALUE_LINE.matcher(line);
-            if (valueMatcher.matches() && !nameLines.isEmpty()) {
+            if (valueMatcher.matches()) {
+                if (nameLines.isEmpty()) {
+                    nameLines.clear();
+                    continue;
+                }
                 if (looksLikeDateRemainder(valueMatcher.group(2))) {
                     nameLines.clear();
                     continue;
@@ -161,6 +168,31 @@ public final class OcrResultParser {
     private boolean looksLikeReference(String line) {
         String compact = line.replace('−', '-').trim();
         return REFERENCE_LINE.matcher(compact).matches();
+    }
+
+    private ReviewResultInput parseAlignedRow(String rawLine) {
+        String[] cells = rawLine.trim().split("(?:\\t+|\\h{2,})");
+        if ((cells.length != 3 && cells.length != 4)
+                || !containsLetter(cells[0]) || looksLikeMetadata(cells[0])) {
+            return null;
+        }
+        boolean hasValue = VALUE_CELL.matcher(cells[1]).matches();
+        if (cells.length == 4 && (hasValue || cells[1].matches("[.·–—-]+"))
+                && looksLikeReference(cells[3])) {
+            return new ReviewResultInput(cells[0], hasValue ? compactValue(cells[1]) : "",
+                    cleanUnit(cells[2]), cleanReference(cells[3]));
+        }
+        if (cells.length != 3 || !hasValue) {
+            return null;
+        }
+        String unit = cleanUnit(cells[2]);
+        if (looksLikeReference(unit)) {
+            return new ReviewResultInput(cells[0], compactValue(cells[1]), "", cleanReference(unit));
+        }
+        if (unit.length() <= 24 && (containsLetter(unit) || "%".equals(unit))) {
+            return new ReviewResultInput(cells[0], compactValue(cells[1]), unit, "");
+        }
+        return null;
     }
 
     private ReviewResultInput parseCompleteRow(String rawLine) {
@@ -241,12 +273,17 @@ public final class OcrResultParser {
         String lower = line.toLowerCase(new Locale("ru", "RU"))
                 .replaceAll("^[|:;`'\\s]+", "");
         return looksLikeFooter(line)
+                || lower.startsWith("дата/время взятия")
                 || lower.startsWith("дата выдачи")
                 || lower.startsWith("дата рождения")
                 || lower.startsWith("дата взятия")
                 || lower.startsWith("дата забора")
                 || lower.startsWith("дата получения")
                 || lower.startsWith("дата поступления")
+                || lower.startsWith("дата доставки")
+                || lower.startsWith("дата печати")
+                || lower.startsWith("исполнитель ")
+                || lower.matches("[1-3]\\s+триместр.*")
                 || lower.startsWith("врач ")
                 || lower.startsWith("врач:")
                 || lower.contains("врач клд")
@@ -277,6 +314,12 @@ public final class OcrResultParser {
         String unit = rawUnit.replaceAll("^[|:;\\s]+", "")
                 .replaceAll("[|:;\\s]+$", "")
                 .trim();
+        if (unit.matches("\\d+")) {
+            return "";
+        }
+        if (unit.equalsIgnoreCase("MKMONb/n")) {
+            return "мкмоль/л";
+        }
         return unit.length() > 40 ? unit.substring(0, 40).trim() : unit;
     }
 

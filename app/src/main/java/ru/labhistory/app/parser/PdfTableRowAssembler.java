@@ -22,6 +22,10 @@ public final class PdfTableRowAssembler {
     );
 
     public List<ReviewResultInput> assemble(List<Glyph> sourceGlyphs) {
+        return assemble(sourceGlyphs, false);
+    }
+
+    public List<ReviewResultInput> assemble(List<Glyph> sourceGlyphs, boolean invitroLayout) {
         List<Glyph> glyphs = new ArrayList<>();
         for (Glyph glyph : sourceGlyphs) {
             if (glyph == null || glyph.text == null || glyph.text.isEmpty()) {
@@ -29,7 +33,7 @@ public final class PdfTableRowAssembler {
             }
             float relativeX = glyph.x / glyph.pageWidth;
             float relativeY = glyph.y / glyph.pageHeight;
-            if (relativeX >= TABLE_LEFT
+            if (relativeX >= (invitroLayout ? 0.025f : TABLE_LEFT)
                     && relativeX <= TABLE_RIGHT
                     && relativeY <= TABLE_BOTTOM) {
                 glyphs.add(glyph);
@@ -40,7 +44,7 @@ public final class PdfTableRowAssembler {
                 .thenComparingDouble(glyph -> glyph.y)
                 .thenComparingDouble(glyph -> glyph.x));
 
-        List<Line> lines = groupIntoLines(glyphs);
+        List<Line> lines = groupIntoLines(glyphs, invitroLayout);
         List<ReviewResultInput> results = new ArrayList<>();
         Draft current = null;
         boolean tableStarted = false;
@@ -51,14 +55,15 @@ public final class PdfTableRowAssembler {
             String reference = line.cellText(4);
             String normalizedName = name.toLowerCase(new Locale("ru", "RU"));
 
-            if (normalizedName.contains("показатель")) {
+            if (invitroLayout ? normalizedName.equals("исследование")
+                    && value.equalsIgnoreCase("результат") : normalizedName.contains("показатель")) {
                 tableStarted = true;
                 continue;
             }
             if (!tableStarted) {
                 continue;
             }
-            if (isEndMarker(normalizedName)) {
+            if (isEndMarker(normalizedName) || invitroLayout && isInvitroAnnotation(normalizedName)) {
                 if (current != null) {
                     addIfValid(results, current);
                     current = null;
@@ -96,7 +101,7 @@ public final class PdfTableRowAssembler {
         return results;
     }
 
-    private List<Line> groupIntoLines(List<Glyph> glyphs) {
+    private List<Line> groupIntoLines(List<Glyph> glyphs, boolean invitroLayout) {
         List<Line> lines = new ArrayList<>();
         for (Glyph glyph : glyphs) {
             Line best = null;
@@ -116,7 +121,7 @@ public final class PdfTableRowAssembler {
                 }
             }
             if (best == null) {
-                best = new Line(glyph.page, glyph.y, glyph.pageWidth);
+                best = new Line(glyph.page, glyph.y, glyph.pageWidth, invitroLayout);
                 lines.add(best);
             }
             best.add(glyph);
@@ -157,6 +162,12 @@ public final class PdfTableRowAssembler {
                 || normalizedName.startsWith("pdf-представление")
                 || normalizedName.startsWith("оригинальный электронный документ")
                 || normalizedName.startsWith("протокол лабораторного исследования");
+    }
+
+    private boolean isInvitroAnnotation(String name) {
+        return name.startsWith("исполнитель ") || name.startsWith("комментар")
+                || name.startsWith("внимание") || name.startsWith("результаты исследований")
+                || name.startsWith("м.п.") || name.startsWith("исследования.");
     }
 
     private void addIfValid(List<ReviewResultInput> results, Draft draft) {
@@ -211,14 +222,16 @@ public final class PdfTableRowAssembler {
         final int page;
         final float y;
         final float pageWidth;
+        final boolean invitroLayout;
         final List<Glyph>[] cells;
         boolean bold;
 
         @SuppressWarnings("unchecked")
-        Line(int page, float y, float pageWidth) {
+        Line(int page, float y, float pageWidth, boolean invitroLayout) {
             this.page = page;
             this.y = y;
             this.pageWidth = pageWidth;
+            this.invitroLayout = invitroLayout;
             cells = new List[6];
             for (int index = 0; index < cells.length; index++) {
                 cells[index] = new ArrayList<>();
@@ -258,6 +271,19 @@ public final class PdfTableRowAssembler {
         }
 
         private int columnFor(float relativeX) {
+            if (invitroLayout) {
+                // The published INVITRO form has no interpretation column.
+                if (relativeX < 0.254f) {
+                    return 0;
+                }
+                if (relativeX < 0.385f) {
+                    return 1;
+                }
+                if (relativeX < 0.503f) {
+                    return 3;
+                }
+                return relativeX < 0.648f ? 4 : 5;
+            }
             if (relativeX < TABLE_LEFT || relativeX > TABLE_RIGHT) {
                 return -1;
             }

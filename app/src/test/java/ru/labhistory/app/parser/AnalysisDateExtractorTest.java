@@ -27,6 +27,19 @@ public class AnalysisDateExtractorTest {
     }
 
     @Test
+    public void recognizesLabCollectionLabelsAheadOfPrintingDate() {
+        assertDate(AnalysisDateExtractor.extract(
+                "Дата/время взятия материала: 01/01/2026 08:30\nДата выдачи: 04/04/2024"),
+                2026, Calendar.JANUARY, 1);
+        assertDate(AnalysisDateExtractor.extract(
+                "Дата взятия образца:\n21.02.2026 07:00\nДата печати результата: 22.02.2026"),
+                2026, Calendar.FEBRUARY, 21);
+        assertDate(AnalysisDateExtractor.extract(
+                "Дата забора материала: 12.11 .2026\nДата выдачи: 13.11.2026"),
+                2026, Calendar.NOVEMBER, 12);
+    }
+
+    @Test
     public void usesIssueDateOnlyAsFallback() {
         Long result = AnalysisDateExtractor.extract("Дата составления:\n06.11.2026");
 

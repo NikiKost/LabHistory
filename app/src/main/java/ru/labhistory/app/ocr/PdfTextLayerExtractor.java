@@ -17,6 +17,7 @@ import java.util.Locale;
 import java.util.Set;
 
 import ru.labhistory.app.domain.ReviewResultInput;
+import ru.labhistory.app.importer.LabFormatDetector;
 import ru.labhistory.app.parser.AnalysisDateExtractor;
 import ru.labhistory.app.parser.PdfTableRowAssembler;
 
@@ -47,20 +48,29 @@ final class PdfTextLayerExtractor {
             pageCount = document.getNumberOfPages();
         }
 
-        List<ReviewResultInput> rows = new PdfTableRowAssembler().assemble(glyphs);
+        String labName = LabFormatDetector.detect(rawText);
+        boolean invitro = "ИНВИТРО".equals(labName);
+        PdfTableRowAssembler assembler = new PdfTableRowAssembler();
+        List<ReviewResultInput> rows = assembler.assemble(glyphs, invitro);
+        if (invitro && rows.size() < MIN_RESULT_ROWS) {
+            rows = assembler.assemble(glyphs);
+        }
         if (rows.size() < MIN_RESULT_ROWS || rows.stream().noneMatch(row -> !row.value.isEmpty())) {
             return new Extraction("", AnalysisDateExtractor.extract(rawText), pagesWithText, pageCount);
         }
         return new Extraction(
-                toStructuredText(rows),
+                toStructuredText(rows, labName),
                 AnalysisDateExtractor.extract(rawText),
                 pagesWithText,
                 pageCount
         );
     }
 
-    private String toStructuredText(List<ReviewResultInput> rows) {
+    private String toStructuredText(List<ReviewResultInput> rows, String labName) {
         StringBuilder text = new StringBuilder(STRUCTURED_HEADER);
+        if (!"Не определена".equals(labName)) {
+            text.append("\nЛаборатория: ").append(labName);
+        }
         for (ReviewResultInput row : rows) {
             text.append("\n\nНазвание: ").append(clean(row.testName));
             text.append("\nЗначение: ").append(clean(row.value));

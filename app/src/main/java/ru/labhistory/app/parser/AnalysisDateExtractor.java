@@ -7,12 +7,15 @@ import java.util.regex.Pattern;
 
 /** Extracts a labelled collection/result date and deliberately ignores dates of birth. */
 public final class AnalysisDateExtractor {
-    private static final String DATE = "(\\d{1,2}[./-]\\d{1,2}[./-]\\d{4}|\\d{4}[./-]\\d{1,2}[./-]\\d{1,2})";
+    private static final String SEPARATOR = "\\h*[./-]\\h*";
+    private static final String DATE = "(\\d{1,2}" + SEPARATOR + "\\d{1,2}" + SEPARATOR + "\\d{4}"
+            + "|\\d{4}" + SEPARATOR + "\\d{1,2}" + SEPARATOR + "\\d{1,2})(?!\\d)";
     private static final Pattern[] PRIORITY_PATTERNS = {
+            label("дата(?:\\s*/\\s*время)?\\s+взятия\\s+(?:образца|(?:био)?материала)"),
             label("дата\\s+(?:при[её]ма\\s+)?взятия\\s+(?:био)?материала"),
             label("дата\\s+забора(?:\\s+(?:био)?материала)?"),
             label("дата\\s+сдачи(?:\\s+анализа)?"),
-            label("дата\\s+(?:при[её]ма|поступления)\\s+(?:био)?материала"),
+            label("дата\\s+(?:при[её]ма|поступления|доставки)\\s+(?:образца|(?:био)?материала)"),
             label("дата\\s+(?:лабораторного\\s+)?исследования"),
             label("дата\\s+выполнения(?:\\s+исследования)?"),
             label("дата\\s+регистрации(?:\\s+(?:био)?материала)?")
@@ -52,7 +55,7 @@ public final class AnalysisDateExtractor {
     }
 
     private static Long parseDate(String value) {
-        String[] parts = value.split("[./-]");
+        String[] parts = value.split(SEPARATOR);
         if (parts.length != 3) {
             return null;
         }

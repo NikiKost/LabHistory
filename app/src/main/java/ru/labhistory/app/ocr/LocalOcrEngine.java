@@ -10,6 +10,7 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.Collections;
+import java.util.Locale;
 import java.util.Set;
 
 import com.googlecode.tesseract.android.TessBaseAPI;
@@ -118,14 +119,7 @@ public final class LocalOcrEngine {
                     try {
                         rendered.eraseColor(0xFFFFFFFF);
                         page.render(rendered, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
-                        Bitmap bitmap = ImagePreprocessor.prepareForOcr(rendered);
-                        rendered = null;
-                        String pageText;
-                        try {
-                            pageText = recognizeBitmap(tess, bitmap).trim();
-                        } finally {
-                            bitmap.recycle();
-                        }
+                        String pageText = recognizeBitmap(tess, rendered).trim();
                         if (!pageText.isEmpty()) {
                             if (text.length() > 0) {
                                 text.append("\n\n");
@@ -134,9 +128,7 @@ public final class LocalOcrEngine {
                             text.append(pageText);
                         }
                     } finally {
-                        if (rendered != null) {
-                            rendered.recycle();
-                        }
+                        rendered.recycle();
                     }
                 }
             }
@@ -146,6 +138,13 @@ public final class LocalOcrEngine {
 
     private String recognizeBitmap(TessBaseAPI tess, Bitmap bitmap) {
         OcrPass first = readBitmap(tess, bitmap, TessBaseAPI.PageSegMode.PSM_AUTO);
+        String lower = first.text.toLowerCase(Locale.ROOT);
+        if (lower.contains("единицы") || lower.contains("ед. изм") || lower.contains("lab4u")) {
+            OcrPass table = readBitmap(tess, bitmap, TessBaseAPI.PageSegMode.PSM_SINGLE_BLOCK);
+            if (tableScore(table.text) > tableScore(first.text)) {
+                return table.text;
+            }
+        }
         if (first.confidence >= MIN_CONFIDENCE && first.characters >= MIN_TEXT_CHARACTERS) {
             return first.text;
         }
@@ -155,6 +154,12 @@ public final class LocalOcrEngine {
             return second.text;
         }
         return first.text;
+    }
+
+    private int tableScore(String text) {
+        return new LabDocumentParserRegistry().parse("", text).results.stream()
+                .mapToInt(row -> row.rawValue.isEmpty() ? 0 : row.referenceText.isEmpty() ? 1 : 3)
+                .sum();
     }
 
     private OcrPass readBitmap(TessBaseAPI tess, Bitmap bitmap, int pageSegMode) {
